@@ -1,0 +1,49 @@
+services:
+  db:
+    image: postgis/postgis:17-3.6
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PG_DB_NAME:-kazan_events}
+      POSTGRES_USER: ${PG_USER_NAME:-postgres}
+      POSTGRES_PASSWORD: ${PG_USER_PASSWORD:-change-me}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${PG_USER_NAME:-postgres} -d ${PG_DB_NAME:-kazan_events}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  backend:
+    image: ghcr.io/nelkor/kazan-events:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PG_HOST: db
+      PG_PORT: "5432"
+      PG_DB_NAME: ${PG_DB_NAME:-kazan_events}
+      PG_USER_NAME: ${PG_USER_NAME:-postgres}
+      PG_USER_PASSWORD: ${PG_USER_PASSWORD:-change-me}
+      SEED_MODE: empty
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "8080:80"
+
+volumes:
+  postgres_data:
